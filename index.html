@@ -22,6 +22,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;padding-top:env(sa
 <!-- No manifest on purpose: iOS then saves this exact address (with the personal token) to the home screen. -->
 <iframe id="a" title="מרכז הגיוס" allow="microphone; camera; autoplay; clipboard-write; fullscreen"></iframe>
 <div id="retry"><div>האפליקציה לא נטענה</div><button type="button" id="again">נסו שוב</button></div>
+<div id="cut" style="display:none;position:fixed;inset:0;align-items:center;justify-content:center;background:#0b1630;color:#fff;text-align:center;padding:24px;font-size:17px">הקישור הגיע חתוך ולכן לא נפתח.<br>בקשו קישור חדש ופתחו אותו במלואו.</div>
 <script>
 // The platform page in the frame shows "This link has expired or is invalid" for ANY failure to load the app
 // bundle, a network hiccup included, and never retries. The app posts "ready" to this page once it is on screen
@@ -46,7 +47,9 @@ function get(k) { try { return localStorage.getItem(k); } catch (e) { return nul
 function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
 var KEY = "pa-token-" + cid, HANDSHAKE = "pa-handshake";
-var token = q.get("t");
+// Share links write the token's dots as "~": chat apps end a link at a dot, which left only the token's header.
+var token = (q.get("t") || "").replace(/~/g, ".") || null;
+if (token && token.split(".").length !== 3) token = null;
 var saved = get(KEY);
 // A link newer than the one this icon was added with (sent by the app itself) wins, unless it has expired.
 if (usable(saved) && (!usable(token) || (claims(saved).iat || 0) > (claims(token).iat || 0))) token = saved;
@@ -88,6 +91,7 @@ window.addEventListener("message", function (e) {
 document.getElementById("again").addEventListener("click", function () { autoTries = 0; load(); });
 
 if (token) load();
+else if (q.get("t")) document.getElementById("cut").style.display = "flex";
 </script>
 </body>
 </html>
