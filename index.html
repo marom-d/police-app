@@ -11,15 +11,80 @@
 <meta name="theme-color" content="#0b1630">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<style>html,body{margin:0;height:100%;background:#0b1630;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;padding-top:env(safe-area-inset-top);box-sizing:border-box;background:#0b1630}</style>
+<style>
+html,body{margin:0;height:100%;background:#0b1630;overflow:hidden;font-family:-apple-system,system-ui,sans-serif}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0;padding-top:env(safe-area-inset-top);box-sizing:border-box;background:#0b1630}
+#retry{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#0b1630;color:#fff;text-align:center;padding:24px;font-size:17px}
+#retry button{font:inherit;font-weight:600;color:#0b1630;background:#fff;border:0;border-radius:999px;padding:12px 28px}
+</style>
 </head>
 <body>
 <!-- No manifest on purpose: iOS then saves this exact address (with the personal token) to the home screen. -->
 <iframe id="a" title="מרכז הגיוס" allow="microphone; camera; autoplay; clipboard-write; fullscreen"></iframe>
+<div id="retry"><div>האפליקציה לא נטענה</div><button type="button" id="again">נסו שוב</button></div>
 <script>
+// The platform page in the frame shows "This link has expired or is invalid" for ANY failure to load the app
+// bundle, a network hiccup included, and never retries. The app posts "ready" to this page once it is on screen
+// and "token" when it moves to a fresh link of a newer version. With that handshake this page:
+//  - reloads the frame when the app does not come up, then offers a retry button;
+//  - opens the newest link next time, so a launch loads one version instead of the old one and then the new one.
+var APP_VIEW = "https://maromdemo.app.demo.wonderful.ai/app-view/";
+var APP_ORIGIN = "https://maromdemo.app.demo.wonderful.ai";
+var WAIT_MS = 20000, MAX_AUTO = 2;
+var frame = document.getElementById("a"), retry = document.getElementById("retry");
 var q = new URLSearchParams(location.search);
-var t = q.get("t");
-if (t) document.getElementById("a").src = "https://maromdemo.app.demo.wonderful.ai/app-view/?access_token=" + encodeURIComponent(t) + "&c=" + encodeURIComponent(q.get("c") || "C-24017");
+var cid = /^C-\d{3,6}$/.test(q.get("c") || "") ? q.get("c") : "C-24017";
+
+function claims(t) {
+  try {
+    var p = t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(p + "=".repeat((4 - (p.length % 4)) % 4)));
+  } catch (e) { return null; }
+}
+function usable(t) { var c = t && claims(t); return !!(c && c.exp && c.exp * 1000 > Date.now() + 60000); }
+function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+var KEY = "pa-token-" + cid, HANDSHAKE = "pa-handshake";
+var token = q.get("t");
+var saved = get(KEY);
+// A link newer than the one this icon was added with (sent by the app itself) wins, unless it has expired.
+if (usable(saved) && (!usable(token) || (claims(saved).iat || 0) > (claims(token).iat || 0))) token = saved;
+
+var ready = false, autoTries = 0, timer = null;
+function watch() {
+  clearTimeout(timer);
+  if (get(HANDSHAKE) !== "1") return; // the app in the frame does not report yet: keep the old behaviour
+  timer = setTimeout(function () {
+    if (ready) return;
+    if (autoTries < MAX_AUTO) { autoTries++; load(); } else { retry.style.display = "flex"; }
+  }, WAIT_MS);
+}
+function load() {
+  ready = false;
+  retry.style.display = "none";
+  frame.src = APP_VIEW + "?access_token=" + encodeURIComponent(token) + "&c=" + encodeURIComponent(cid) + "&r=" + Date.now();
+  watch();
+}
+
+window.addEventListener("message", function (e) {
+  if (e.origin !== APP_ORIGIN || !e.data || e.data.source !== "police-app") return;
+  if (e.data.type === "ready") {
+    ready = true;
+    clearTimeout(timer);
+    retry.style.display = "none";
+    set(HANDSHAKE, "1");
+  } else if (e.data.type === "token" && usable(e.data.token)) {
+    // The frame is about to move to this link; watch that load too.
+    token = e.data.token;
+    set(KEY, token);
+    ready = false;
+    watch();
+  }
+});
+document.getElementById("again").addEventListener("click", function () { autoTries = 0; load(); });
+
+if (token) load();
 </script>
 </body>
 </html>
