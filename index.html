@@ -74,6 +74,9 @@ window.addEventListener("message", function (e) {
     clearTimeout(timer);
     retry.style.display = "none";
     set(HANDSHAKE, "1");
+    // The link the app is on: an older version may have moved to it without saying so.
+    var cur = get(KEY);
+    if (usable(e.data.token) && (!usable(cur) || (claims(e.data.token).iat || 0) > (claims(cur).iat || 0))) set(KEY, e.data.token);
   } else if (e.data.type === "token" && usable(e.data.token)) {
     // The frame is about to move to this link; watch that load too.
     token = e.data.token;
